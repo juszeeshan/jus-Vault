@@ -79,16 +79,29 @@ export class CompositeSource {
   constructor(parts) {
     this.parts = parts; this.kind = parts.length === 1 ? parts[0].kind : 'multi';
     this.label = parts.length === 1 ? parts[0].label : `${parts.length} parts`;
-    this.owner = new Map(); this.duplicates = 0; this.baseMap = null;
+    this.owner = new Map(); this.real = new Map(); this.duplicates = 0; this.baseMap = null;
+    // Some exports (WhatsApp) reuse the same file names in every ZIP. When `namespace` is on, each part's files
+    // live under a folder named after the part, so nothing collides.
+    this.ns = !!CompositeSource.namespace;
   }
   get hasLoose() { return this.parts.some((p) => p.kind === 'files' || p.kind === 'drive-file'); }
   async list(onProgress) {
     const out = [];
-    this.owner.clear(); this.baseMap = null; this.duplicates = 0;
-    for (const part of this.parts) {
+    this.owner.clear(); this.real.clear(); this.baseMap = null; this.duplicates = 0;
+    const used = new Set();
+    for (let i = 0; i < this.parts.length; i++) {
+      const part = this.parts[i];
+      let prefix = '';
+      if (this.ns) {
+        prefix = String(part.label || `part${i + 1}`).replace(/\.zip$/i, '').replace(/[\\/]+/g, '_');
+        while (used.has(prefix)) prefix += `~${i}`;
+        used.add(prefix); prefix += '/';
+      }
       for (const e of await part.list(onProgress)) {
-        if (this.owner.has(e.path)) { this.duplicates++; continue; }
-        this.owner.set(e.path, part); out.push(e);
+        const path = prefix + e.path;
+        if (this.owner.has(path)) { this.duplicates++; continue; }
+        this.owner.set(path, part); if (prefix) this.real.set(path, e.path);
+        out.push(prefix ? { ...e, path } : e);
       }
     }
     return out;
@@ -116,9 +129,10 @@ export class CompositeSource {
     let real = path, part = this.owner.get(path);
     if (!part) { real = this.fallback(path); part = real && this.owner.get(real); }
     if (!part) throw new UserError('missing', 'File not found in archive.');
-    return part.getBlob(real);
+    return part.getBlob(this.real.get(real) ?? real);
   }
 }
+CompositeSource.namespace = false;
 
 // Google Drive: ranged reads over the official Drive API (read-only, token supplied by drive.js).
 export class DriveReader {

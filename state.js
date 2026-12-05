@@ -5,7 +5,7 @@ import { createLimiter, UserError } from './util.js';
 // One slot per platform: { meta, index, source }. `app` is a view of the *current* platform's slot, so the
 // screens of a platform can keep reading app.index / app.source / app.meta.
 export const states = {};
-export const PLATFORM_IDS = ['ig', 'sc'];
+export const PLATFORM_IDS = ['ig', 'sc', 'wa'];
 for (const id of PLATFORM_IDS) states[id] = { meta: null, index: null, source: null };
 
 export const app = {

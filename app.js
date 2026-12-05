@@ -54,7 +54,7 @@ function updateStatus() {
   else { pill.textContent = 'Reconnect archive'; pill.classList.add('warn'); pill.title = 'Index loaded; original files need to be reconnected'; }
 }
 const anyArchive = () => PLATFORM_IDS.some((p) => states[p].index);
-function setPlatform(p) { app.p = p; db.use(p); }
+function setPlatform(p) { app.p = p; db.use(p); CompositeSource.namespace = !!PLATFORMS[p].namespaceParts; }
 
 /* ---------------- tiny UI helpers ---------------- */
 let toastTimer;
@@ -485,6 +485,7 @@ async function init() {
 
   // Load every platform's saved index (each lives in its own slot of the one database).
   for (const p of PLATFORM_IDS) {
+    CompositeSource.namespace = !!PLATFORMS[p].namespaceParts;
     try {
       const [meta, index] = await Promise.all([db.kvGet('meta', p), db.kvGet('index', p)]);
       if (!(meta && index)) continue;

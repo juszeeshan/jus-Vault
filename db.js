@@ -6,7 +6,7 @@
 const DB_NAME = 'instavault';
 let dbp = null;
 
-export const PREFIXES = { ig: '', sc: 'sc:' };
+export const PREFIXES = { ig: '', sc: 'sc:', wa: 'wa:' };
 let cur = 'ig';
 export const use = (p) => { if (p in PREFIXES) cur = p; };
 const pre = (p) => PREFIXES[p] ?? `${p}:`;

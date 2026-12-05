@@ -4,11 +4,11 @@
  * touched or cached here: it lives in IndexedDB (index + thumbnails) and in your original files.
  * All paths are relative, so it works under a GitHub Pages sub-path like /instavault/.
  */
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.1.0';
 const CACHE = `instavault-shell-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json',
-  'util.js', 'db.js', 'zip.js', 'sources.js', 'parser.js', 'state.js', 'viewer.js', 'views.js', 'snap-views.js', 'snap-parser.js', 'platforms.js', 'hub-views.js', 'drive.js', 'google.js', 'tracker.js', 'marks.js',
+  'util.js', 'db.js', 'zip.js', 'sources.js', 'parser.js', 'state.js', 'viewer.js', 'views.js', 'snap-views.js', 'snap-parser.js', 'wa-parser.js', 'wa-views.js', 'platforms.js', 'hub-views.js', 'drive.js', 'google.js', 'tracker.js', 'marks.js',
   'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
 ];
 

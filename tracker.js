@@ -1,7 +1,7 @@
 // tracker.js — optional Google Sheet tracker. Uses the Sheets API with the drive.file scope, so the app can
 // only touch the spreadsheet IT created. Values are written as RAW text (never interpreted as formulas).
 //
-// One spreadsheet, two tabs per platform:  Instagram → "Import log" + "Items"   Snapchat → "Snapchat log" + "Snapchat items"
+// One spreadsheet, two tabs per platform: Instagram "Import log"+"Items", Snapchat "Snapchat log"+"Snapchat items", WhatsApp "WhatsApp log"+"WhatsApp media"
 // What can be sent (only if you turn each option on):
 //   Import log : date, source name, COUNTS (items, chats, messages, people…), missing-media count
 //   Items      : type, date, file name, media count, review marks, and — Instagram only, with "Include captions" — caption text
@@ -20,6 +20,11 @@ const TABS = {
     log: 'Import log', items: 'Items',
     logHeader: ['Imported at', 'Source', 'Posts', 'Reels', 'Stories', 'Chats', 'Messages', 'Saved', 'Followers', 'Following', 'Missing media', 'Orphan media'],
     itemHeader: ['Type', 'Date', 'Caption', 'Media count', 'First file', 'Archived', 'Reviewed', 'Starred', 'Flagged'],
+  },
+  wa: {
+    log: 'WhatsApp log', items: 'WhatsApp media',
+    logHeader: ['Imported at', 'Source', 'Chats', 'Messages', 'Photos/videos', 'People', 'Missing media'],
+    itemHeader: ['Type', 'Date', 'Media count', 'First file', 'Reviewed', 'Starred', 'Flagged'],
   },
   sc: {
     log: 'Snapchat log', items: 'Snapchat items',
@@ -82,6 +87,7 @@ async function ensureTabs(id, plat) {
 export function importRow(plat, index, meta) {
   const s = index.stats, rep = meta.report || {};
   const src = meta.sourceInfo.label || meta.sourceInfo.type;
+  if (plat === 'wa') return [fmtDateTime(meta.importedAt), src, s.threads, s.messages, s.media, s.people, rep.missing || 0];
   if (plat === 'sc') return [fmtDateTime(meta.importedAt), src, s.memories, s.photos, s.videos, s.threads, s.messages, s.friends, s.snapsSent, s.snapsReceived, rep.missing || 0, rep.orphanMedia || 0];
   return [fmtDateTime(meta.importedAt), src, s.posts, s.reels, s.stories, s.threads, s.messages, s.saved, s.followers, s.following, rep.missing || 0, rep.orphanMedia || 0];
 }
@@ -112,6 +118,13 @@ function itemRows(plat, includeCaptions) {
   if (!ix) return rows;
   const mk = (it) => { const m = it.media[0] || {}; return { m, marks: markString(m.path || m.name || '', plat) }; };
   const yn = (marks, f) => (marks.includes(f) ? 'Y' : '');
+  if (plat === 'wa') {
+    for (const it of ix.gallery) {
+      const { m, marks } = mk(it);
+      rows.push([m.type === 'video' ? 'Video' : 'Photo', it.ts ? new Date(it.ts).toISOString().slice(0, 10) : '', 1, m.name || '', yn(marks, 'r'), yn(marks, 's'), yn(marks, 'f')]);
+    }
+    return rows;
+  }
   if (plat === 'sc') {
     for (const it of ix.memories) {
       const { m, marks } = mk(it);
@@ -147,7 +160,7 @@ export async function syncNow() {
   const parts = [];
   if (p.logImports) { const n = await flushImportLog(id); if (n) parts.push(`${n} import log row${n === 1 ? '' : 's'}`); }
   if (p.syncItems) {
-    for (const plat of Object.keys(TABS)) if (states[plat].index) parts.push(`${await writeItems(id, plat, p.captions)} ${plat === 'sc' ? 'Snapchat' : 'Instagram'} items`);
+    for (const plat of Object.keys(TABS)) if (states[plat].index) parts.push(`${await writeItems(id, plat, p.captions)} ${{ sc: 'Snapchat', wa: 'WhatsApp', ig: 'Instagram' }[plat]} items`);
   }
   setPrefs({ lastSync: Date.now(), dirty: false, lastError: '' });
   return parts.length ? `Synced ${parts.join(' and ')}.` : 'Sheet is up to date.';

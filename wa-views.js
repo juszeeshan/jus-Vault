@@ -1,0 +1,336 @@
+// views.js — all screens. Every piece of archive text is rendered through h()/textContent (no innerHTML).
+
+import { h, icon, clear, fmtDate, fmtDateTime, fmtTime, fmtNum, fmtBytes, safeHref, debounce, UserError } from './util.js';
+import { app, getThumb } from './state.js';
+import { openViewer, viewerItemsFromPosts } from './viewer.js';
+import { eachThread, getThread } from './db.js';
+import { deflateSupported } from './zip.js';
+import { driveConfigured } from './drive.js';
+import { markString, has, keyOf } from './marks.js';
+
+/* ---------------- shared pieces ---------------- */
+const empty = (title, text, ...actions) => h('div', { class: 'empty' }, icon('lock', 'big'), h('h2', null, title), text ? h('p', null, text) : null, actions.length ? h('div', { class: 'row center' }, ...actions) : null);
+
+const noArchive = () => empty('No archive imported yet', 'Import your downloaded WhatsApp chat export to browse it here. Everything stays on this device.',
+  h('a', { class: 'btn primary', href: '#/wa/import' }, 'Import archive'));
+
+function connectionBanner() {
+  if (!app.hasArchive || app.connected) return null;
+  return h('div', { class: 'banner warn', role: 'status' }, icon('alert'),
+    h('span', null, 'Original photos and videos are not connected. Chats, friends and dates are available; reconnect to see photos and videos.'),
+    h('a', { class: 'btn small', href: '#/wa/import' }, 'Reconnect'));
+}
+
+function loadThumbInto(ctx, host, img, m, size) {
+  ctx.lazy(host, async () => {
+    const blob = await getThumb(m.path, m.type, size);
+    if (ctx.dead) return;
+    if (blob) { img.src = ctx.scope.make(blob); img.onload = () => host.classList.add('loaded'); }
+    else { host.classList.add('ph'); host.append(icon(m.type === 'video' ? 'play' : app.connected ? 'file' : 'cloud', 'ph-ic')); host.title = app.connected ? 'Preview unavailable' : 'Original files not connected'; }
+  });
+}
+
+const tileLabel = (it) => `${it.media[0] && it.media[0].type === 'video' ? 'Video' : 'Photo'}${it.media.length > 1 ? ` (${it.media.length} items)` : ''}, ${it.ts ? fmtDate(it.ts) : 'date unavailable'}`;
+
+const MARK_ICON = { r: 'check', s: 'star', f: 'flag' };
+const MARK_NAME = { r: 'Reviewed', s: 'Starred', f: 'Flagged' };
+export function applyMarks(el, key) {
+  const old = el.querySelector(':scope > .mk');
+  if (old) old.remove();
+  const s = markString(key);
+  if (!s) return;
+  el.append(h('span', { class: 'mk', role: 'img', 'aria-label': [...s].map((f) => MARK_NAME[f]).join(', ') }, [...s].map((f) => icon(MARK_ICON[f]))));
+}
+
+function tile(ctx, item, onOpen, cls = '') {
+  const m = item.media[0];
+  const btn = h('button', { class: `tile ${cls}`, 'aria-label': tileLabel(item), onclick: onOpen });
+  const mkKey = keyOf(item);
+  if (mkKey) { btn.dataset.key = mkKey; applyMarks(btn, mkKey); }
+  if (!m || m.missing || !m.path) { btn.classList.add('ph'); btn.append(icon('alert', 'ph-ic')); btn.title = 'File missing from export'; return btn; }
+  const img = h('img', { alt: '', decoding: 'async' });
+  btn.append(img);
+  if (m.type === 'video') btn.append(h('span', { class: 'badge' }, icon('play')));
+  else if (item.media.length > 1) btn.append(h('span', { class: 'badge' }, icon('layers')));
+  loadThumbInto(ctx, btn, img, m, 320);
+  return btn;
+}
+
+function pagedGrid(ctx, items, render, { page = 60, cls = 'grid' } = {}) {
+  const el = h(/(^|\s)list(\s|$)/.test(cls) ? 'ul' : 'div', { class: cls });
+  const sentinel = h('div', { class: 'sentinel', 'aria-hidden': 'true' });
+  let n = 0;
+  const more = () => {
+    const end = Math.min(items.length, n + page);
+    for (; n < end; n++) el.append(render(items[n], n));
+    if (n >= items.length) sentinel.remove();
+    else ctx.lazy(sentinel, more, '700px');
+  };
+  const wrap = h('div', null, el, sentinel);
+  more();
+  return wrap;
+}
+
+function avatar(ctx, size = 'md') {
+  const p = app.index.profile || {};
+  const initial = (p.username || p.name || '?').trim().charAt(0).toUpperCase();
+  const el = h('div', { class: `avatar ${size}`, 'aria-hidden': 'true' }, h('span', null, initial));
+  if (p.photo) {
+    const img = h('img', { alt: '' });
+    el.append(img);
+    ctx.lazy(el, async () => { const b = await getThumb(p.photo, 'image'); if (b && !ctx.dead) { img.src = ctx.scope.make(b); img.onload = () => el.classList.add('has-img'); } });
+  }
+  return el;
+}
+
+
+/* ---------------- WhatsApp-specific screens ---------------- */
+const ME_KEY = 'iv-wa-me';
+function waMe() {
+  let saved = null; try { saved = localStorage.getItem(ME_KEY); } catch { /* storage blocked */ }
+  return saved || (app.index && app.index.me) || null;
+}
+function iAm(participants) {
+  if (participants.length < 2) return null;
+  const cur = waMe();
+  const sel = h('select', { class: 'search-input', style: { width: 'auto', maxWidth: '40vw' }, 'aria-label': 'Which name is you?', onchange: (e) => { try { localStorage.setItem(ME_KEY, e.target.value); } catch { /* ignore */ } window.dispatchEvent(new HashChangeEvent('hashchange')); } },
+    h('option', { value: '' }, 'I am…'), participants.map((p) => h('option', { value: p, selected: p === cur ? true : null }, p)));
+  return sel;
+}
+
+export function mediaView(ctx, query) {
+  if (!app.hasArchive) return noArchive();
+  const f = (query && query.get('f')) || '';
+  const all = app.index.gallery;
+  const root = h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Photos & videos'), connectionBanner());
+  root.append(h('p', { class: 'archive-note muted small' }, `${fmtNum(all.length)} photos and videos found in your exported chats`));
+  if (!all.length) { root.append(empty('No media', 'Export chats with “Include media” and import the ZIP files to see photos and videos here.')); return root; }
+  const pass = (it) => { const k = keyOf(it); const t = it.media[0].type; return f === 'photos' ? t === 'image' : f === 'videos' ? t === 'video' : f === 'unreviewed' ? !has(k, 'r') : f === 'starred' ? has(k, 's') : f === 'flagged' ? has(k, 'f') : true; };
+  root.append(h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter media' },
+    [['', 'All'], ['photos', 'Photos'], ['videos', 'Videos'], ['unreviewed', 'Unreviewed'], ['starred', 'Starred'], ['flagged', 'Flagged']].map(([k, l]) => h('a', { class: 'chip', href: `#/wa/media${k ? '?f=' + k : ''}`, 'aria-pressed': String(f === k) }, l))));
+  const list = all.filter(pass);
+  if (!list.length) { root.append(empty('No media match this filter', 'Mark items as Reviewed, Starred or Flagged in the viewer (buttons or R / S / F keys).')); return root; }
+  const flat = viewerItemsFromPosts(list);
+  root.append(pagedGrid(ctx, list, (p, i) => tile(ctx, p, () => openViewer(flat.items, flat.starts[i] || 0, { title: 'Media viewer' })), { cls: 'grid' }));
+  return root;
+}
+
+export function profileView() {
+  if (!app.hasArchive) return noArchive();
+  const { stats, top } = app.index;
+  const stat = (n, label) => h('div', { class: 'stat' }, h('strong', null, n ? fmtNum(n) : '—'), h('span', null, label));
+  const root = h('div', { class: 'page' },
+    h('header', { class: 'profile-head' },
+      h('div', { class: 'avatar xl', 'aria-hidden': 'true' }, h('span', null, 'W')),
+      h('div', { class: 'profile-main' },
+        h('div', { class: 'row between' }, h('h1', { class: 'username' }, 'WhatsApp'), h('a', { class: 'icon-btn', href: '#/wa/import', 'aria-label': 'Import settings' }, icon('settings'))),
+        h('div', { class: 'stats' }, stat(stats.threads, 'chats'), stat(stats.messages, 'messages'), stat(stats.media, 'media'))),
+      h('div', { class: 'profile-bio' }, stats.first ? h('p', { class: 'muted small' }, `${fmtDate(stats.first, true)} – ${fmtDate(stats.last, true)}`) : null,
+        h('p', { class: 'muted small' }, `You are: ${waMe() || 'not set (choose “I am…” inside a chat)'}`))),
+    connectionBanner());
+  if (top.length) root.append(h('section', { class: 'panel' }, h('h2', null, 'Busiest chats'), h('ul', { class: 'plain' }, top.map((t) => h('li', null, `${t.title}: ${fmtNum(t.count)} lines`)))));
+  root.append(h('section', { class: 'panel' }, h('div', { class: 'row wrap' }, h('a', { class: 'btn', href: '#/wa/messages' }, icon('message'), 'Chats'), h('a', { class: 'btn', href: '#/wa/media' }, icon('grid'), 'Photos & videos'), h('a', { class: 'btn', href: '#/wa/import' }, icon('settings'), 'Import'))));
+  return root;
+}
+
+/* ---------------- Chats ---------------- */
+export function messagesView(ctx) {
+  if (!app.hasArchive) return noArchive();
+  const list = app.index.threadList;
+  const root = h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Chats'), connectionBanner());
+  if (!list.length) { root.append(empty('No chats in this archive', 'chat_history.json was not found, or it was empty.')); return root; }
+  const folderLabel = (f) => (f && f !== 'inbox' ? ` · ${f.replace(/_/g, ' ')}` : '');
+  root.append(pagedGrid(ctx, list, (t) => h('li', null, h('a', { class: 'thread-row', href: `#/wa/messages/${t.id}` },
+    h('div', { class: 'avatar md', 'aria-hidden': 'true' }, h('span', null, (t.title || '?').trim().charAt(0).toUpperCase())),
+    h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, t.title), h('div', { class: 'muted small ellipsis' }, t.preview || 'No text', folderLabel(t.folder))),
+    h('div', { class: 'muted small right' }, t.last ? fmtDate(t.last) : '', h('div', null, `${fmtNum(t.count)} msg`)))), { cls: 'list', page: 50 }));
+  return root;
+}
+
+const MSG_PAGE = 150;
+
+export async function threadView(ctx, id, query) {
+  if (!app.hasArchive) return noArchive();
+  const t = await getThread(id);
+  if (ctx.dead) return h('div');
+  if (!t) return empty('Conversation not found', 'It may have been removed. Go back to the list.', h('a', { class: 'btn', href: '#/wa/messages' }, 'All messages'));
+  const msgs = t.messages, me = waMe();
+  const group = t.participants.length > 2 || (app.index.threadList.find((x) => x.id === t.id) || {}).group;
+  const jump = query && query.get('m') != null ? Number(query.get('m')) : null;
+
+  // Collect media for the viewer.
+  const media = [], mediaStart = new Map();
+  msgs.forEach((m, i) => { if (m.media.length) { mediaStart.set(i, media.length); for (const r of m.media) if (r.path && !r.missing && (r.type === 'image' || r.type === 'video' || r.type === 'audio')) media.push({ ...r, caption: `${m.sender}${m.text ? ': ' + m.text : ''}`, ts: m.ts || r.ts }); } });
+  const viewerIndexOf = (mi, ref) => media.findIndex((x) => x.path === ref.path && (x.ts === (msgs[mi].ts || ref.ts)));
+
+  let lo, hi;
+  if (jump != null && Number.isFinite(jump)) { lo = Math.max(0, jump - 75); hi = Math.min(msgs.length, jump + 75); } else { hi = msgs.length; lo = Math.max(0, hi - MSG_PAGE); }
+
+  const list = h('div', { class: 'msgs', role: 'log', 'aria-label': 'Conversation' });
+  const topBtn = h('button', { class: 'btn small center-btn', onclick: () => { const prevH = document.documentElement.scrollHeight; const nlo = Math.max(0, lo - MSG_PAGE); list.prepend(renderRange(nlo, lo)); lo = nlo; syncBtns(); window.scrollBy(0, document.documentElement.scrollHeight - prevH); } }, 'Load earlier messages');
+  const botBtn = h('button', { class: 'btn small center-btn', onclick: () => { const nhi = Math.min(msgs.length, hi + MSG_PAGE); list.append(renderRange(hi, nhi)); hi = nhi; syncBtns(); } }, 'Load later messages');
+  const syncBtns = () => { topBtn.hidden = lo <= 0; botBtn.hidden = hi >= msgs.length; };
+
+  function renderRange(a, b) {
+    const frag = document.createDocumentFragment();
+    let lastDay = '';
+    for (let i = a; i < b; i++) {
+      const m = msgs[i];
+      const day = m.ts ? new Date(m.ts).toDateString() : '';
+      if (day && day !== lastDay) { frag.append(h('div', { class: 'day-sep' }, fmtDate(m.ts, true))); lastDay = day; }
+      frag.append(messageEl(m, i));
+    }
+    return frag;
+  }
+
+  function messageEl(m, i) {
+    const mine = !!(me && m.sender === me);
+    if (m.system) return h('div', { class: 'day-sep', id: `m${i}` }, m.text || m.label || '');
+    const el = h('div', { class: `msg ${mine ? 'me' : 'them'}`, id: `m${i}` });
+    if (!mine && (group || !me)) el.append(h('div', { class: 'msg-sender' }, m.sender || 'Unknown'));
+    const bubble = h('div', { class: 'bubble' });
+    for (const r of m.media) bubble.append(msgMedia(r, i));
+    if (m.text) bubble.append(h('p', { class: 'pre' }, m.text));
+    if (m.share) {
+      const href = m.share.link && safeHref(m.share.link);
+      bubble.append(h('div', { class: 'share' }, m.share.text ? h('p', { class: 'pre' }, m.share.text) : null, href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, 'Shared link ', icon('external', 'inline')) : null));
+    }
+    if (!m.text && !m.media.length && m.label) bubble.append(h('p', { class: 'muted small' }, m.label));
+    if (!bubble.firstChild) bubble.append(h('p', { class: 'muted small' }, 'No content in archive'));
+    el.append(bubble);
+    if (m.reactions && m.reactions.length) el.append(h('div', { class: 'reacts' }, m.reactions.map((r) => h('span', { title: r.actor }, r.emoji))));
+    el.append(h('div', { class: 'msg-time muted small' }, fmtTime(m.ts)));
+    return el;
+  }
+
+  function msgMedia(r, mi) {
+    if (r.missing || !r.path) return h('div', { class: 'media-missing' }, icon('alert'), h('span', null, `Media not in export: ${r.name}`));
+    if (r.type === 'audio' || r.type === 'other') {
+      return h('button', { class: 'media-file', onclick: () => r.type === 'audio' && openViewer(media, Math.max(0, viewerIndexOf(mi, r))) }, icon(r.type === 'audio' ? 'mic' : 'file'), h('span', null, r.type === 'audio' ? 'Voice message' : r.name));
+    }
+    const img = h('img', { alt: '', decoding: 'async' });
+    const b = h('button', { class: 'msg-media', 'aria-label': r.type === 'video' ? 'Open video' : 'Open photo', onclick: () => openViewer(media, Math.max(0, viewerIndexOf(mi, r))) }, img, r.type === 'video' ? h('span', { class: 'badge' }, icon('play')) : null);
+    loadThumbInto(ctx, b, img, r, 320);
+    return b;
+  }
+
+  const root = h('div', { class: 'page thread' },
+    h('div', { class: 'thread-head' }, h('a', { class: 'icon-btn', href: '#/wa/messages', 'aria-label': 'Back to messages' }, icon('back')),
+      h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, t.title), h('div', { class: 'muted small ellipsis' }, `${t.participants.join(', ')} · ${fmtNum(msgs.length)} messages`)),
+      iAm(t.participants)),
+    connectionBanner(), topBtn, list, botBtn);
+  list.append(renderRange(lo, hi));
+  syncBtns();
+  if (!msgs.length) list.append(empty('No messages', 'This conversation has no messages in the archive.'));
+  requestAnimationFrame(() => {
+    if (jump != null) { const el = document.getElementById(`m${jump}`); if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center' }); } }
+    else window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  return root;
+}
+
+/* ---------------- Search ---------------- */
+export function searchView(ctx) {
+  if (!app.hasArchive) return noArchive();
+  let runId = 0;
+  const input = h('input', { type: 'search', class: 'search-input', placeholder: 'Search messages and chat names', 'aria-label': 'Search your chats', autocomplete: 'off', spellcheck: 'false' });
+  const results = h('div', { class: 'results', 'aria-live': 'polite' });
+  const snippet = (text, needle) => {
+    const i = text.toLowerCase().indexOf(needle);
+    if (i < 0) return h('span', null, text.slice(0, 140));
+    const s = Math.max(0, i - 40), e = Math.min(text.length, i + needle.length + 80);
+    return h('span', null, (s > 0 ? '…' : '') + text.slice(s, i), h('mark', null, text.slice(i, i + needle.length)), text.slice(i + needle.length, e) + (e < text.length ? '…' : ''));
+  };
+  async function run() {
+    const my = ++runId;
+    const q = input.value.trim().toLowerCase();
+    clear(results);
+    if (q.length < 2) { results.append(h('p', { class: 'muted center-text' }, 'Type at least 2 characters. Searching happens on this device only.')); return; }
+    let any = false;
+    const chatHits = app.index.threadList.filter((t) => t.title.toLowerCase().includes(q)).slice(0, 30);
+    if (chatHits.length) { any = true; results.append(h('section', { class: 'res-sec' }, h('h2', null, 'Chats'), h('ul', { class: 'list' }, chatHits.map((t) => h('li', null, h('a', { class: 'list-row link-row', href: `#/wa/messages/${t.id}` }, icon('message'), h('strong', null, t.title)))))));}
+    const hits = [];
+    try {
+      await eachThread((t) => {
+        if (my !== runId) return false;
+        for (let i = 0; i < t.messages.length && hits.length < 100; i++) {
+          const m = t.messages[i];
+          if (m.text && m.text.toLowerCase().includes(q)) hits.push({ id: t.id, title: t.title, i, sender: m.sender, ts: m.ts, text: m.text });
+        }
+        return hits.length < 100;
+      });
+    } catch { /* storage error: show nothing for messages */ }
+    if (my !== runId || ctx.dead) return;
+    if (hits.length) { any = true; results.append(h('section', { class: 'res-sec' }, h('h2', null, 'Messages', h('span', { class: 'muted small' }, ` ${hits.length}${hits.length >= 100 ? '+' : ''}`)), h('ul', { class: 'list' }, hits.map((m) => h('li', null, h('a', { class: 'list-row col link-row', href: `#/wa/messages/${m.id}?m=${m.i}` }, h('div', { class: 'row between' }, h('strong', null, m.title), h('span', { class: 'muted small' }, fmtDate(m.ts))), h('p', { class: 'pre' }, h('span', { class: 'muted' }, (m.sender || '') + ': '), snippet(m.text, q)))))))); }
+    if (!any) results.append(empty('No matches', `Nothing in your chats matches “${input.value.trim()}”.`));
+  }
+  input.addEventListener('input', debounce(run, 220));
+  const root = h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Search'), h('div', { class: 'search-box' }, icon('search'), input), results);
+  run();
+  setTimeout(() => input.focus(), 50);
+  return root;
+}
+
+/* ---------------- Import / settings ---------------- */
+export function importView(ctx, actions) {
+  const ix = app.index, meta = app.meta;
+  const caps = { dir: 'showDirectoryPicker' in window, file: 'showOpenFilePicker' in window, deflate: deflateSupported() };
+  const root = h('div', { class: 'page narrow' }, h('h1', { class: 'page-title' }, 'Archive & import'));
+
+  /* status */
+  const status = h('section', { class: 'panel' });
+  if (ix) {
+    const s = ix.stats;
+    status.append(
+      h('div', { class: 'row between' }, h('h2', null, 'Current archive'),
+        h('span', { class: `pill ${app.connected ? 'ok' : 'warn'}` }, app.connected ? 'Originals connected' : 'Index only')),
+      h('p', null, `${ix.profile.username ? '@' + ix.profile.username + ' · ' : ''}imported ${fmtDateTime(meta.importedAt)} from ${meta.sourceInfo.label || meta.sourceInfo.type}.`),
+      h('p', { class: 'muted' }, `${fmtNum(s.threads)} chats · ${fmtNum(s.messages)} messages · ${fmtNum(s.media)} photos/videos · ${fmtNum(s.people)} people`),
+      h('p', { class: 'muted small' }, app.connected ? `Reading photos and videos directly from: ${app.source.label}.` : 'The searchable index is stored in this browser, but your original photos and videos are not currently accessible. Reconnect them below.'),
+      h('div', { class: 'row wrap' },
+        !app.connected ? h('button', { class: 'btn primary', onclick: actions.reconnect }, icon('refresh'), 'Reconnect original files') : null,
+        h('button', { class: 'btn danger', onclick: actions.clear }, icon('trash'), 'Clear archive from this device')));
+    if (meta.report && (meta.report.warnings.length || meta.report.orphanMedia)) {
+      const r = meta.report;
+      status.append(h('details', { class: 'report' }, h('summary', null, `Import notes (${r.warnings.length + (r.orphanMedia ? 1 : 0)})`),
+        h('ul', null, r.warnings.map((w) => h('li', null, h('code', null, w.file), ' — ', w.problem)),
+          r.orphanMedia ? h('li', null, `${r.orphanMedia} chat media file(s) are not referenced by any message and are listed under “Unmatched chat media” in Chats.`) : null)));
+    }
+    if (meta.report && meta.report.structure && meta.report.structure.length) {
+      status.append(h('details', { class: 'report' }, h('summary', null, `Detected files (${meta.report.structure.length})`),
+        h('p', { class: 'muted small' }, 'File names and top-level JSON key names only (no content). Useful if something looks missing.'),
+        h('ul', null, meta.report.structure.map((x) => h('li', null, h('code', null, x))))));
+    }
+  } else {
+    status.append(h('div', { class: 'row between' }, h('h2', null, 'No archive on this device'), h('span', { class: 'pill' }, 'Empty')),
+      h('p', { class: 'muted' }, 'Choose how to load the chats you exported from WhatsApp (Export chat → Include media). This app never connects to WhatsApp.'));
+  }
+  root.append(status);
+
+  /* import methods */
+  const methods = h('section', { class: 'panel' }, h('h2', null, ix ? 'Replace with a different archive' : 'Import your archive'));
+  const method = (ic, title, text, btnLabel, onclick, primary, extra) => h('div', { class: 'method' }, icon(ic, 'big'), h('div', { class: 'grow' }, h('h3', null, title), h('p', { class: 'muted small' }, text), extra), h('button', { class: `btn ${primary ? 'primary' : ''}`, onclick }, btnLabel));
+  methods.append(
+    method('zip', 'ZIP file (recommended)', 'Pick the ZIP file(s) WhatsApp made, one per chat. Select as many as you like at once; each ZIP becomes one chat. Parsed locally; nothing is uploaded and the ZIP is not copied.', 'Choose ZIP file(s)', actions.zip, true,
+      caps.deflate ? null : h('p', { class: 'warn-text small' }, 'This browser cannot decompress ZIP files. Update Chrome.')),
+    method('folder', 'Archive folder', caps.dir ? 'Pick the extracted export folder. Chrome/Edge on desktop can remember it so you only need to re-grant permission later.' : 'Your browser has no folder picker (Android Chrome does not). Use the ZIP option, or try the fallback — it only works if your browser really supports selecting folders.', 'Choose archive folder', actions.folder, false),
+    method('file', 'Individual files (partial)', 'Select exported chat .txt files (and their media) together. Folder structure is unavailable, so this is a partial import matched by file name.', 'Choose files', actions.files, false),
+    method('cloud', 'Google Drive (optional)', driveConfigured() ? 'Select your ZIP file(s) with the official Google Picker. Read-only, only after you approve it.' : 'Needs a free Google Cloud project that you set up once (see README). Everything else works without it.', 'Import from Drive', actions.drive, false,
+      driveConfigured() ? null : h('details', { class: 'small' }, h('summary', null, 'How to enable Drive'), h('ol', null,
+        h('li', null, 'Create a Google Cloud project; enable “Google Picker API” and “Google Drive API”.'),
+        h('li', null, 'Create an OAuth Web client ID and a browser API key; add your GitHub Pages origin (https://USER.github.io) as an authorized JavaScript origin.'),
+        h('li', null, 'Paste the client ID, API key and project number into config.js, then redeploy. Never use a client secret.')))));
+  root.append(methods);
+
+
+  /* privacy & storage */
+  root.append(h('section', { class: 'panel' }, h('h2', null, icon('lock'), ' Privacy & storage'),
+    h('ul', { class: 'plain' },
+      h('li', null, h('strong', null, 'Indexed in this app: '), 'parsed metadata (dates, file names, chat text, friend names) and small preview thumbnails, stored in this browser’s IndexedDB.'),
+      h('li', null, h('strong', null, 'Not copied: '), 'your original photos, videos and ZIP stay in the file/folder you selected and are read on demand.'),
+      h('li', null, h('strong', null, 'No servers: '), 'no analytics, no uploads, no message content in logs. The service worker caches only the app’s own code, never your archive.'),
+      h('li', null, h('strong', null, 'Can be lost: '), 'browsers or Android may clear site data, and a ZIP chosen via a basic file picker must be selected again after you close the app. Your original files are never affected.'))));
+
+  root.append(h('p', { class: 'muted small' }, h('a', { href: '#/settings' }, 'Google account, tracking and install options are in Settings')));
+  return root;
+}

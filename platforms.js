@@ -5,6 +5,8 @@ import { buildIndex as igBuild } from './parser.js';
 import { buildIndex as scBuild } from './snap-parser.js';
 import * as ig from './views.js';
 import * as sc from './snap-views.js';
+import { buildIndex as waBuild } from './wa-parser.js';
+import * as wa from './wa-views.js';
 import { fmtNum } from './util.js';
 
 
@@ -62,8 +64,33 @@ export const PLATFORMS = {
       }
     },
   },
+  wa: {
+    id: 'wa', name: 'WhatsApp', kind: 'WhatsApp chat export (ZIP or .txt, one per chat)', accent: '#25d366',
+    build: waBuild, startRoute: 'messages', namespaceParts: true,
+    nav: [['messages', 'Chats', 'message'], ['media', 'Media', 'grid'], ['search', 'Search', 'search'], ['profile', 'Stats', 'user']],
+    navActive: (r) => (r === 'import' ? 'profile' : r),
+    title: (r) => ({ messages: 'Chats · ', media: 'Media · ', search: 'Search · ', profile: 'Stats · ', import: 'Import · ' }[r] ?? ''),
+    importedToast: (ix) => `Imported ${ix.stats.threads.toLocaleString()} chats and ${ix.stats.messages.toLocaleString()} messages.`,
+    afterImport: 'messages',
+    card: (ix) => `${fmtNum(ix.stats.threads)} chats · ${fmtNum(ix.stats.messages)} messages · ${fmtNum(ix.stats.media)} photos/videos`,
+    sample(ix) {
+      const out = [];
+      for (const it of ix.gallery) { const m = it.media[0]; if (m && m.path) out.push(m.path); if (out.length >= 40) break; }
+      return out;
+    },
+    async route(name, parts, query, ctx, actions) {
+      switch (name) {
+        case 'messages': return parts[1] ? wa.threadView(ctx, parts[1], query) : wa.messagesView(ctx);
+        case 'media': return wa.mediaView(ctx, query);
+        case 'search': return wa.searchView(ctx);
+        case 'profile': return wa.profileView(ctx);
+        case 'import': return wa.importView(ctx, actions);
+        default: return null;
+      }
+    },
+  },
 };
 
-// Platforms that are planned but not built yet (shown as "coming soon" on the hub).
-export const COMING_SOON = [{ id: 'wa', name: 'WhatsApp', note: 'Chat export viewer' }];
+// Platforms that are planned but not built yet (shown as "coming soon" on the hub). Currently none.
+export const COMING_SOON = [];
 export const platformIds = () => Object.keys(PLATFORMS);
