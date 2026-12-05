@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Social Vault</title>
+  <meta name="description" content="A private, offline-first hub for viewing your own downloaded social media data exports. Nothing leaves your device.">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://*.google.com https://*.googleapis.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.googleusercontent.com; img-src 'self' blob: data: https://*.googleusercontent.com https://*.gstatic.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline' https://*.google.com https://*.gstatic.com; frame-src https://*.google.com https://*.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <div id="app">
+    <nav class="sidenav" aria-label="Primary">
+      <a class="brand" href="#/hub" aria-label="Social Vault hub"><img src="icon.svg" alt="" width="32" height="32"><span>Social Vault</span></a>
+      <div class="nav-links" id="nav-links"></div>
+    </nav>
+
+    <div class="main">
+      <header class="topbar">
+        <a class="brand-mobile" href="#/hub"><img src="icon.svg" alt="" width="26" height="26"><span>Social Vault</span></a>
+        <span class="spacer"></span>
+        <a id="platform-pill" class="pill platform-pill" href="#/hub" hidden>Hub</a>
+        <button id="sync-chip" class="pill chip-btn" type="button" hidden>Sync to Sheet</button>
+        <a id="status-pill" class="pill" href="#/import" aria-live="polite">No archive</a>
+      </header>
+      <div id="offline-banner" class="banner warn" role="status" hidden>You're offline. The app and your imported index still work; original files load only if they're available locally.</div>
+      <main id="view" tabindex="-1" aria-live="off"></main>
+    </div>
+
+    <nav class="bottomnav" id="bottom-nav" aria-label="Primary"></nav>
+  </div>
+
+  <dialog id="dialog" aria-labelledby="dlg-title">
+    <form method="dialog" class="dlg">
+      <h2 id="dlg-title"></h2>
+      <div id="dlg-body"></div>
+      <div class="row end" id="dlg-actions"></div>
+    </form>
+  </dialog>
+
+  <dialog id="progress" aria-labelledby="prog-title">
+    <div class="dlg">
+      <h2 id="prog-title">Importing…</h2>
+      <p id="prog-stage" class="muted" role="status">Starting…</p>
+      <progress id="prog-bar" max="100"></progress>
+      <p class="muted small">Everything is processed on this device. Large archives can take a few minutes — keep this tab open.</p>
+    </div>
+  </dialog>
+
+  <div id="lock" class="lock" role="dialog" aria-modal="true" aria-labelledby="lock-title" hidden>
+    <div class="lock-box">
+      <img src="icon.svg" alt="" width="64" height="64">
+      <h1 id="lock-title">Sign in to this device</h1>
+      <p id="lock-text" class="muted"></p>
+      <button id="lock-btn" class="btn primary" type="button">Sign in with Google</button>
+      <p id="lock-msg" class="warn-text small" role="alert"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>Social Vault needs JavaScript to run.</noscript>
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

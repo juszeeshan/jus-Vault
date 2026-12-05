@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Social Vault — Personal Social Media Archives",
+  "short_name": "Social Vault",
+  "description": "Private offline-first hub for viewing your own downloaded Instagram and Snapchat data exports.",
+  "start_url": "./#/hub",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["photo", "utilities"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
