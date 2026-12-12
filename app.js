@@ -102,7 +102,8 @@ const errorText = (e) => {
 };
 async function showError(e, title = 'Import failed') {
   console.error('Social Vault error:', e && e.name);
-  await dialog({ title, body: errorText(e), actions: [{ label: 'OK', value: 'ok', primary: true }] });
+  const detail = e && !(e instanceof UserError) && (e.name || e.message) ? `Technical detail: ${String(e.name || 'Error')}${e.message ? ': ' + String(e.message).slice(0, 160) : ''}` : '';
+  await dialog({ title, body: [errorText(e), ...(detail ? [detail] : [])], actions: [{ label: 'OK', value: 'ok', primary: true }] });
 }
 
 /* ---------------- file pickers ---------------- */

@@ -118,6 +118,15 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {} } = 
   onProgress('Organising memories…', 0, 0);
   const jsonById = new Map();
   for (const m of memEntries) if (m.id) jsonById.set(m.id, m);
+  // Index memory ids by their first/last 12 characters so a near-match lookup is O(1) (a linear scan per file is
+  // quadratic and froze large archives).
+  const jsonByHead = new Map(), jsonByTail = new Map();
+  for (const x of memEntries) if (x.id && x.id.length >= 12) { jsonByHead.set(x.id.slice(0, 12), x); jsonByTail.set(x.id.slice(-12), x); }
+  const fuzzyJson = (id) => {
+    if (!id || id.length < 12) return null;
+    for (const x of [jsonByHead.get(id.slice(0, 12)), jsonByTail.get(id.slice(-12))]) if (x && (x.id.includes(id) || id.includes(x.id))) return x;
+    return null;
+  };
   const groups = new Map();
   for (const e of memFiles) {
     const b = baseName(e.path);
@@ -129,10 +138,12 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {} } = 
   }
   const memories = [];
   const usedJson = new Set();
+  let gi = 0;
   for (const g of groups.values()) {
+    if (++gi % 3000 === 0) { onProgress('Organising memories…', gi, groups.size); await tick(); }
     const main = g.main || g.overlay;
     if (!main) continue;
-    const j = (g.id && jsonById.get(g.id)) || [...jsonById.values()].find((x) => x.id && g.id && (g.id.includes(x.id) || x.id.includes(g.id)) && Math.min(x.id.length, g.id.length) >= 12);
+    const j = (g.id && jsonById.get(g.id)) || fuzzyJson(g.id);
     if (j) usedJson.add(j);
     const day = g.date ? Date.UTC(+g.date.slice(0, 4), +g.date.slice(5, 7) - 1, +g.date.slice(8, 10)) : null;
     const ts = (j && j.ts) || day;
@@ -144,7 +155,8 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {} } = 
       noMeta: !j && jsonById.size > 0,
     });
   }
-  const linkOnly = memEntries.filter((m) => !usedJson.has(m)).length;
+  // Entries without a file. If ids never match (format differences) the count must not explode, so compare totals.
+  const linkOnly = Math.max(0, memEntries.length - memories.length);
   memories.sort((a, b) => (b.ts || 0) - (a.ts || 0) || a.media[0].path.localeCompare(b.media[0].path));
   memories.forEach((m, i) => { m.id = `m${i}`; });
 
