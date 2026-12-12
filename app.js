@@ -121,11 +121,12 @@ function pickWithInput(attrs) {
 async function pickZips() {
   if (window.showOpenFilePicker) {
     try {
-      const handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: 'Data export (ZIP)', accept: { 'application/zip': ['.zip'] } }] });
+      // No type filter on purpose: Snapchat's ZIP can carry an unusual file type/MIME or no .zip extension, and pickers grey such files out.
+      const handles = await window.showOpenFilePicker({ multiple: true });
       return { files: await Promise.all(handles.map((x) => x.getFile())), handles };
     } catch (e) { if (e && e.name === 'AbortError') return null; /* otherwise fall back to <input> */ }
   }
-  const files = await pickWithInput({ accept: '.zip,application/zip,application/x-zip-compressed', multiple: true });
+  const files = await pickWithInput({ multiple: true }); // no `accept`: see note above
   return files.length ? { files, handles: null } : null;
 }
 

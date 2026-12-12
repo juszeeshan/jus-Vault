@@ -4,7 +4,7 @@
  * touched or cached here: it lives in IndexedDB (index + thumbnails) and in your original files.
  * All paths are relative, so it works under a GitHub Pages sub-path like /instavault/.
  */
-const VERSION = 'v2.1.0';
+const VERSION = 'v2.1.1';
 const CACHE = `instavault-shell-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json',
