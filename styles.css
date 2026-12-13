@@ -236,3 +236,9 @@ a.chip { display: inline-flex; align-items: center; text-decoration: none; }
 .pl-media { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
 .pl-bottom { position: absolute; bottom: 0; left: 0; right: 0; padding: 24px 16px calc(env(safe-area-inset-bottom) + 14px); background: linear-gradient(transparent, #000a); color: #fff; }
 .pl-cap { margin: 0; }
+
+/* ---- file explorer ---- */
+.crumbs { margin: 6px 0 12px; font-size: .9rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.crumbs a { color: var(--accent); text-decoration: none; }
+.filetext { white-space: pre-wrap; word-break: break-word; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; max-height: 70vh; overflow: auto; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

@@ -176,8 +176,9 @@ async function runImport(info, makeParts, handlesRecord) {
     prog.close();
     afterImportTracking(p, index, meta);
     toast(P.importedToast(index));
-    location.hash = `#/${p}/${P.afterImport}`;
-    if (location.hash === `#/${p}/${P.afterImport}`) route();
+    const after = typeof P.afterImport === 'function' ? P.afterImport(index) : P.afterImport;
+    location.hash = `#/${p}/${after}`;
+    if (location.hash === `#/${p}/${after}`) route();
   } catch (e) {
     prog.close();
     await showError(e);
@@ -416,7 +417,7 @@ async function route() {
   let parts = all, name = first;
   if (P) {
     setPlatform(first); parts = all.slice(1); name = parts[0] || P.startRoute;
-    buildNav(first, `${first}/${P.navActive(name)}`);
+    buildNav(first, `${first}/${(P.navActiveExtra && P.navActiveExtra[name]) || P.navActive(name)}`);
   } else {
     buildNav(null, first);
   }

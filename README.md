@@ -44,3 +44,6 @@ Unchanged: deploy `admin-apps-script.gs`, then put the URL and KEY in the two co
 
 ## 8. Privacy
 Stored in this browser only: parsed metadata, chat text, thumbnails, your marks. The service worker caches only the app's own code.
+
+## Files tab (Snapchat file explorer)
+Snapchat → **Files** lists every file in the opened ZIP(s) as folders, with photo/video thumbnails (tap to view, or "Play N here"), a text reader for JSON/HTML/TXT (shown as plain text, never executed), sorting, type filters and file-name search. If the export isn't recognised, the import no longer fails: it opens straight into Files.

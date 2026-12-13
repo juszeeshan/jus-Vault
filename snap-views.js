@@ -393,3 +393,6 @@ export function importView(ctx, actions) {
   root.append(h('p', { class: 'muted small' }, h('a', { href: '#/settings' }, 'Google account, tracking and install options are in Settings')));
   return root;
 }
+
+// Shared pieces reused by the file explorer (snap-files.js).
+export { tile, pagedGrid, empty, noArchive, connectionBanner };

@@ -5,6 +5,7 @@ import { buildIndex as igBuild } from './parser.js';
 import { buildIndex as scBuild } from './snap-parser.js';
 import * as ig from './views.js';
 import * as sc from './snap-views.js';
+import { filesView, fileView } from './snap-files.js';
 import { buildIndex as waBuild } from './wa-parser.js';
 import * as wa from './wa-views.js';
 import { fmtNum } from './util.js';
@@ -41,12 +42,13 @@ export const PLATFORMS = {
   sc: {
     id: 'sc', name: 'Snapchat', kind: 'Snapchat “My Data” export', accent: '#31d0c4',
     build: scBuild, startRoute: 'home', supportsLite: true,
-    nav: [['home', 'Memories', 'grid'], ['messages', 'Chats', 'message'], ['search', 'Search', 'search'], ['friends', 'Friends', 'user'], ['profile', 'You', 'settings']],
+    nav: [['home', 'Memories', 'grid'], ['messages', 'Chats', 'message'], ['files', 'Files', 'folder'], ['search', 'Search', 'search'], ['profile', 'You', 'settings']],
     navActive: (r) => (r === 'import' ? 'profile' : r),
-    title: (r) => ({ home: 'Memories · ', messages: 'Chats · ', search: 'Search · ', friends: 'Friends · ', profile: 'You · ', import: 'Import · ' }[r] ?? ''),
+    title: (r) => ({ home: 'Memories · ', messages: 'Chats · ', files: 'Files · ', file: 'Files · ', search: 'Search · ', friends: 'Friends · ', profile: 'You · ', import: 'Import · ' }[r] ?? ''),
+    navActiveExtra: { file: 'files', friends: 'profile' },
     importedToast: (ix) => `Imported ${ix.stats.memories.toLocaleString()} memories and ${ix.stats.messages.toLocaleString()} messages.`,
-    afterImport: 'profile',
-    card: (ix) => `${fmtNum(ix.stats.memories)} memories · ${fmtNum(ix.stats.threads)} chats · ${fmtNum(ix.stats.friends)} friends`,
+    afterImport: (ix) => (ix.filesOnly ? 'files' : 'profile'),
+    card: (ix) => (ix.filesOnly ? `${fmtNum(ix.stats.files)} files (open Files to browse)` : `${fmtNum(ix.stats.memories)} memories · ${fmtNum(ix.stats.threads)} chats · ${fmtNum(ix.stats.friends)} friends`),
     sample(ix) {
       const out = [];
       for (const it of ix.memories) { const m = it.media && it.media.find((x) => x.path); if (m) out.push(m.path); if (out.length >= 40) break; }
@@ -57,6 +59,8 @@ export const PLATFORMS = {
         case 'home': return sc.homeView(ctx, query);
         case 'search': return sc.searchView(ctx);
         case 'friends': return sc.friendsView(ctx);
+        case 'files': return filesView(ctx, query);
+        case 'file': return fileView(ctx, query);
         case 'messages': return parts[1] ? sc.threadView(ctx, parts[1], query) : sc.messagesView(ctx);
         case 'profile': return sc.profileView(ctx);
         case 'import': return sc.importView(ctx, actions);

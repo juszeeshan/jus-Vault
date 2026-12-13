@@ -74,18 +74,29 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
   const readText = async (e) => (await source.getBlob(e.path)).text();
 
   /* ---- 1. JSON files ---- */
-  const wanted = { chat: /^chat_history\.json$/i, memories: /^memories_history\.json$/i, friends: /^friends\.json$/i, snaps: /^snap_history\.json$/i, account: /^account\.json$/i, profile: /^user_profile\.json$/i };
+  // Snapchat offers two formats: JSON and HTML (the default). Both are read; JSON wins when a file exists in both.
+  const wanted = { chat: /chat[_ ]?history$/i, memories: /memories[_ ]?history$/i, friends: /(^|[_ -])friends$/i, snaps: /snap[_ ]?history$/i, account: /(^|[_ -])account$/i, profile: /user[_ ]?profile$/i };
   const found = {};
-  // lite mode (used automatically when a full read fails): skip every JSON file; photos/videos are still found by file name.
-  const jsonEntries = lite ? [] : entries.filter((e) => /\.json$/i.test(e.path));
-  for (const e of jsonEntries) {
-    const b = baseName(e.path);
-    for (const [k, rx] of Object.entries(wanted)) if (rx.test(b)) (found[k] = found[k] || []).push(e);
+  // lite mode (used automatically when a full read fails): skip every data file; photos/videos are still found by file name.
+  const dataEntries = lite ? [] : entries.filter((e) => /\.(json|html?)$/i.test(e.path));
+  const jsonEntries = dataEntries.filter((e) => /\.json$/i.test(e.path));
+  const htmlEntries = dataEntries.filter((e) => /\.html?$/i.test(e.path));
+  for (const e of dataEntries) {
+    const stem = baseName(e.path).replace(/\.[a-z]+$/i, '');
+    for (const [k, rx] of Object.entries(wanted)) if (rx.test(stem)) (found[k] = found[k] || []).push(e);
   }
+  for (const k of Object.keys(found)) if (found[k].some((e) => /\.json$/i.test(e.path))) found[k] = found[k].filter((e) => /\.json$/i.test(e.path));
   const load = async (e) => {
-    if (e.usize > 300e6) { warnings.push({ file: e.path, problem: `Skipped: ${Math.round(e.usize / 1e6)} MB is too large to read on this device.` }); report.skippedFiles++; return null; }
-    try { const d = JSON.parse(await readText(e)); report.parsedFiles++; report.structure.push(`${e.path.split('/').slice(-2).join('/')}: ${topKeys(d).join(', ')}`); return d; }
-    catch { warnings.push({ file: e.path, problem: 'Could not be parsed as JSON (file skipped).' }); report.skippedFiles++; return null; }
+    const isHtml = /\.html?$/i.test(e.path);
+    const cap = isHtml ? 150e6 : 300e6;
+    if (e.usize > cap) { warnings.push({ file: e.path, problem: `Skipped: ${Math.round(e.usize / 1e6)} MB is too large to read on this device.` }); report.skippedFiles++; return null; }
+    try {
+      const text = await readText(e);
+      const d = isHtml ? htmlToData(text) : JSON.parse(text);
+      report.parsedFiles++;
+      report.structure.push(`${e.path.split('/').slice(-2).join('/')}: ${isHtml ? 'HTML ' + htmlShape(d) : topKeys(d).join(', ')}`);
+      return d;
+    } catch { warnings.push({ file: e.path, problem: `Could not be parsed as ${isHtml ? 'HTML' : 'JSON'} (file skipped).` }); report.skippedFiles++; return null; }
   };
 
   const profile = {};
@@ -116,6 +127,9 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
     else if (DATE_PREFIX_RX.test(b) || /^[A-Za-z0-9~_-]{12,}\.[a-z0-9]+$/.test(b)) chatFiles.push(e);
   }
 
+  // Last resort: media exists but sits in folders with unexpected names. Show it all as memories, dated by the file's own date.
+  if (!memFiles.length && !chatFiles.length && media.length) memFiles.push(...media.filter((e) => e.path && kindOfPath(e.path) !== 'audio'));
+
   /* ---- 3. Memories: files first, enriched from memories_history.json ---- */
   onProgress('Organising memories…', 0, 0);
   const jsonById = new Map();
@@ -135,7 +149,7 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
     const m = MEM_RX.exec(b);
     if (m && /^thumbnail$/i.test(m[3] || '')) continue;
     const key = m ? `${m[1]}_${normId(m[2])}` : `x:${e.path}`;
-    let g = groups.get(key); if (!g) groups.set(key, (g = { date: m ? m[1] : (DATE_PREFIX_RX.exec(b) || [])[1], id: m ? normId(m[2]) : '', main: null, overlay: null }));
+    let g = groups.get(key); if (!g) groups.set(key, (g = { date: m ? m[1] : (DATE_PREFIX_RX.exec(b) || [])[1], mtime: e.mtime || null, id: m ? normId(m[2]) : '', main: null, overlay: null }));
     if (m && /^overlay$/i.test(m[3] || '')) g.overlay = g.overlay || e; else g.main = g.main || e;
   }
   const memories = [];
@@ -148,7 +162,7 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
     const j = (g.id && jsonById.get(g.id)) || fuzzyJson(g.id);
     if (j) usedJson.add(j);
     const day = g.date ? Date.UTC(+g.date.slice(0, 4), +g.date.slice(5, 7) - 1, +g.date.slice(8, 10)) : null;
-    const ts = (j && j.ts) || day;
+    const ts = (j && j.ts) || day || g.mtime || null;
     const items = [refFor(main, ts)];
     if (g.main && g.overlay) { const o = refFor(g.overlay, ts); o.name = `${o.name} (overlay)`; items.push(o); }
     memories.push({
@@ -239,7 +253,7 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
   if (missing) warnings.push({ file: '(chat media)', problem: `${missing} chat media file${missing === 1 ? ' is' : 's are'} referenced in chat history but not present in the selected files (Snapchat itself leaves some out).` });
   if (linkOnly) warnings.push({ file: '(memories)', problem: `${linkOnly} memor${linkOnly === 1 ? 'y is' : 'ies are'} listed in memories_history.json but the photo/video file is not in the selected files. Snapchat gives these as expiring download links, so download the memories ZIP parts and import them together.` });
   if (report.duplicates) warnings.push({ file: '(archive)', problem: `${report.duplicates} duplicate file path${report.duplicates === 1 ? '' : 's'} ignored (first copy kept).` });
-  if (!jsonEntries.length && entries.some((e) => /\.html?$/i.test(e.path))) warnings.push({ file: '(format)', problem: 'This export is in HTML format. Memories (photos/videos) can still be shown, but chats, friends and snap history are only read from the JSON format. Re-request your data from Snapchat with JSON selected.' });
+  if (!threads.length && !friendGroups.length && htmlEntries.length && !Object.keys(found).length) warnings.push({ file: '(format)', problem: 'HTML pages were found but none matched the expected names (chat_history, memories_history, friends, snap_history).' });
 
   const photos = memories.filter((m) => m.media[0].type === 'image').length;
   const stats = {
@@ -249,11 +263,11 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {}, lit
     snapsSent: snaps ? snaps.sent.total : 0, snapsReceived: snaps ? snaps.received.total : 0,
     files: entries.length, mediaFiles: media.length, chatMedia: chatFiles.length,
   };
-  if (!(stats.memories || stats.linkOnly || stats.threads || friendGroups.length || snaps || report.orphanMedia)) {
-    throw new UserError('no-data', 'No Snapchat data was recognised in this selection. Choose the ZIP(s) from Snapchat “My Data” (or the extracted folder with json/, memories/ and chat_media/) — not a folder of unrelated files.');
-  }
+  // Nothing recognised: do not fail. Keep the archive open as a plain file explorer ("Files" tab) so every file is still reachable.
+  const filesOnly = !(stats.memories || stats.linkOnly || stats.threads || friendGroups.length || snaps || report.orphanMedia);
+  if (filesOnly) warnings.unshift({ file: '(import)', problem: `The usual Snapchat folders/files were not recognised, so the archive is opened as a plain file explorer (Files tab). ${describe(entries)}` });
 
-  const index = { profile, memories, friends: friendGroups, snaps, threadList: threads.map(({ messages, ...meta }) => meta), me, stats };
+  const index = { profile, memories, friends: friendGroups, snaps, threadList: threads.map(({ messages, ...meta }) => meta), me, stats, filesOnly };
   return { index, threads: threads.map((t) => ({ id: t.id, title: t.title, participants: t.participants, messages: t.messages })), report };
 }
 
@@ -317,7 +331,7 @@ function readChatJson(d, threadsMap, rawOut) {
     // { "friend_username": [ {From, Content, ...}, ... ], ... }  (some exports wrap it: { "Chat History": { ... } })
     const wrapped = pickRx(d, /^(chathistory|messages|conversations)$/);
     const root = isObj(wrapped) ? wrapped : d;
-    for (const [k, v] of Object.entries(root)) if (Array.isArray(v)) for (const m of v) addMsg(k, '', m, false);
+    for (const [k0, v] of Object.entries(root)) if (Array.isArray(v)) { const k = k0.replace(/^(conversation|chat)s?( history)?( with| -|:)\s*/i, '').trim() || k0; for (const m of v) addMsg(k, '', m, false); }
   } else if (Array.isArray(d)) {
     // flat list: group by conversation title (groups) or by the other party
     for (const m of d) {
@@ -379,3 +393,62 @@ function mergeSnaps(a, b) {
 }
 
 export { FileMap, dirName };
+
+/* ---------------- HTML export support ---------------- */
+// Snapchat's HTML export is made of tables under headings. Turn it into the same shapes the JSON files have:
+//   { "Heading": [ {Column: value, …}, … ] }   or, for 2-column key/value tables, { "Heading": { Key: value } }.
+// DOMParser never runs scripts or loads resources, so reading these pages is safe.
+const URL_RX = /https?:\/\/[^'"\s<>)]+/i;
+function htmlToData(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  const out = {}; let heading = '', n = 0;
+  for (const el of doc.querySelectorAll('h1,h2,h3,h4,h5,table')) {
+    if (el.tagName !== 'TABLE') { const t = el.textContent.trim(); if (t) heading = t; continue; }
+    const rows = [...el.querySelectorAll('tr')];
+    if (!rows.length) continue;
+    const cells = (tr) => [...tr.children].filter((c) => /^(TD|TH)$/.test(c.tagName));
+    const head = cells(rows[0]);
+    const hasHead = head.length && head.every((c) => c.tagName === 'TH');
+    const key = heading || `table${++n}`;
+    if (hasHead) {
+      const cols = head.map((c) => c.textContent.trim());
+      const list = [];
+      for (const tr of rows.slice(1)) {
+        const cs = cells(tr); if (!cs.length) continue;
+        const o = {}; cs.forEach((c, i) => { o[cols[i] || `col${i}`] = c.textContent.trim(); });
+        const m = URL_RX.exec(tr.innerHTML.replace(/&amp;/g, '&')); if (m) o['Download Link'] = o['Download Link'] || m[0];
+        list.push(o);
+      }
+      out[key] = (out[key] || []).concat(list);
+    } else if (rows.every((tr) => cells(tr).length === 2)) {
+      const o = {}; for (const tr of rows) { const [a, b] = cells(tr); o[a.textContent.trim()] = b.textContent.trim(); }
+      out[key] = Object.assign(out[key] || {}, o);
+    } else {
+      // headerless table: use the first row as the header
+      const cols = head.map((c) => c.textContent.trim()); const list = [];
+      for (const tr of rows.slice(1)) { const cs = cells(tr); const o = {}; cs.forEach((c, i) => { o[cols[i] || `col${i}`] = c.textContent.trim(); }); const m = URL_RX.exec(tr.innerHTML.replace(/&amp;/g, '&')); if (m) o['Download Link'] = m[0]; list.push(o); }
+      out[key] = (out[key] || []).concat(list);
+    }
+  }
+  return out;
+}
+// Shape summary for diagnostics: counts and column names only (never cell contents or headings, which can be names).
+function htmlShape(d) {
+  const lists = Object.values(d).filter(Array.isArray);
+  const cols = lists.length ? Object.keys(lists[0][0] || {}).slice(0, 8).join(' | ') : '';
+  return `${Object.keys(d).length} tables, ${lists.reduce((n, l) => n + l.length, 0)} rows${cols ? `, columns: ${cols}` : ''}`;
+}
+
+// What the app saw, for the "no data recognised" message: counts of extensions and top-level folder names only.
+function describe(entries) {
+  const ext = new Map(), top = new Map();
+  for (const e of entries) {
+    const b = baseName(e.path); const x = (b.includes('.') ? b.split('.').pop().toLowerCase() : '(none)').slice(0, 8);
+    ext.set(x, (ext.get(x) || 0) + 1);
+    const parts = e.path.split('/'); const t = parts.length > 1 ? parts.slice(0, Math.min(2, parts.length - 1)).join('/') : '(root)';
+    top.set(t, (top.get(t) || 0) + 1);
+  }
+  const fmt = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k.slice(0, 40)} ×${v}`).join(', ');
+  const samples = entries.slice(0, 5).map((e) => baseName(e.path).slice(0, 40)).join(', ');
+  return `Found ${entries.length.toLocaleString()} files. Types: ${fmt(ext, 6)}. Folders: ${fmt(top, 6)}. Examples: ${samples}.`;
+}
