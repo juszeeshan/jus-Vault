@@ -1,5 +1,5 @@
 // app.js — bootstrap, router, import orchestration, reconnect flows, dialogs.
-import { h, icon, clear, ViewCtx, UserError, fmtDateTime } from './util.js';
+import { h, icon, clear, ViewCtx, UserError, fmtDateTime, fmtBytes } from './util.js';
 import { app, states, PLATFORM_IDS } from './state.js';
 import * as db from './db.js';
 import { ZipSource, FolderSource, FileListSource, CompositeSource } from './sources.js';
@@ -139,20 +139,36 @@ async function runImport(info, makeParts, handlesRecord) {
     prog.update('Opening archive…', 0, 0);
     const parts = await makeParts();
     const source = new CompositeSource(parts);
-    const { index, threads, report } = await P.build(source, { onProgress: prog.update, hint: { name: info.label } });
+    let built;
+    try { built = await P.build(source, { onProgress: prog.update, hint: { name: info.label } }); }
+    catch (e) {
+      if (e instanceof UserError || !P.supportsLite) throw e;
+      console.error('Full import failed, retrying in simple mode:', e && e.name);
+      prog.update('Full read failed; retrying in simple mode…', 0, 0);
+      built = await P.build(source, { onProgress: prog.update, hint: { name: info.label }, lite: true });
+      built.report.warnings.unshift({ file: '(import)', problem: `Imported in simple mode (chat, friend and memory-detail files skipped) because the full read failed: ${e && e.name}${e && e.message ? ': ' + String(e.message).slice(0, 120) : ''}` });
+    }
+    const { index, threads, report } = built;
 
     prog.update('Saving index on this device…', 0, 0);
-    await db.clearPlatform(p);
-    for (let i = 0; i < threads.length; i += 20) {
-      await db.putThreads(threads.slice(i, i + 20).map((t) => ({ id: t.id, title: t.title, participants: t.participants, messages: t.messages })), p);
-    }
+    let saved = true;
+    try {
+      await db.clearPlatform(p);
+      for (let i = 0; i < threads.length; i += 20) {
+        await db.putThreads(threads.slice(i, i + 20).map((t) => ({ id: t.id, title: t.title, participants: t.participants, messages: t.messages })), p);
+      }
+    } catch (e) { saved = false; console.error('Saving failed:', e && e.name); report.warnings.unshift({ file: '(storage)', problem: 'Could not save the index on this device (storage may be full). It works until you close the app; chat text may not open.' }); }
     const meta = {
       archiveId: crypto.randomUUID(), importedAt: Date.now(), sourceInfo: info,
       report: { warnings: report.warnings.slice(0, 200), orphanMedia: report.orphanMedia || 0, missing: report.missingMedia || 0, structure: (report.structure || []).slice(0, 40) },
     };
-    await db.kvSet('index', index, p);
-    await db.kvSet('meta', meta, p);
-    if (handlesRecord) await db.kvSet('handles', handlesRecord, p); else await db.kvDel('handles', p);
+    if (saved) {
+      try {
+        await db.kvSet('index', index, p);
+        await db.kvSet('meta', meta, p);
+        if (handlesRecord) await db.kvSet('handles', handlesRecord, p); else await db.kvDel('handles', p);
+      } catch (e) { meta.report.warnings.unshift({ file: '(storage)', problem: 'Could not save the index on this device. It works until you close the app.' }); }
+    }
     try { await navigator.storage?.persist?.(); } catch { /* optional */ }
 
     resetMarks(p);
@@ -170,14 +186,34 @@ async function runImport(info, makeParts, handlesRecord) {
 
 const actions = {
   async zip() {
-    const picked = await pickZips();
-    if (!picked) return;
-    const { files, handles } = picked;
+    // ZIP basket: pick one or many ZIPs, keep adding more, then open them all together as ONE archive.
+    const files = [], handles = []; let allHandles = true;
+    const add = (picked) => {
+      picked.files.forEach((f, i) => {
+        if (files.some((x) => x.name === f.name && x.size === f.size)) return;      // same file picked twice
+        files.push(f); if (picked.handles) handles.push(picked.handles[i]); else allHandles = false;
+      });
+    };
+    const first = await pickZips();
+    if (!first) return;
+    add(first);
+    for (;;) {
+      const total = files.reduce((n, f) => n + f.size, 0);
+      const r = await dialog({
+        title: `${files.length} ZIP file${files.length === 1 ? '' : 's'} selected (${fmtBytes(total)})`,
+        body: [h('ul', { class: 'plain' }, files.map((f) => h('li', null, `${f.name} · ${fmtBytes(f.size)}`))),
+          'Exports are often split into several ZIPs. Add every part; they are opened together and shown as one archive, merged by date.'],
+        actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add more ZIPs', value: 'add' }, { label: files.length === 1 ? 'Open it' : `Open all ${files.length} as one`, value: 'go', primary: true }],
+      });
+      if (r === 'add') { const more = await pickZips(); if (more) add(more); continue; }
+      if (r === 'go') break;
+      return;
+    }
     const label = files.length === 1 ? files[0].name : `${files.length} ZIP files`;
     await runImport(
-      { type: handles ? 'handles' : 'zip-files', mode: 'zip', label, parts: files.map((f) => ({ name: f.name, size: f.size })) },
+      { type: allHandles ? 'handles' : 'zip-files', mode: 'zip', label, parts: files.map((f) => ({ name: f.name, size: f.size })) },
       async () => Promise.all(files.map((f) => ZipSource.fromFile(f))),
-      handles ? { kind: 'zip', list: handles } : null,
+      allHandles ? { kind: 'zip', list: handles } : null,
     );
   },
 

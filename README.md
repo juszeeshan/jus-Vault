@@ -17,6 +17,9 @@ One app, one place to browse the data you downloaded from each service. Runs in 
 
 - **WhatsApp:** open a chat → ⋮ → More → Export chat → **Include media**. WhatsApp makes one ZIP (or .txt) per chat; import as many as you like at once. Your own name is guessed from the name that appears in most chats; if wrong, pick it with “I am…” inside a chat. WhatsApp's full “Request account info” report is not supported.
 
+- **Several ZIPs:** choose one or many, tap **Add more ZIPs** as often as needed, then **Open all as one**. Every part is read together and merged by date. **Play all** (story-style player: tap right/left, hold to pause) is on Snapchat Memories, WhatsApp Media and Instagram Reels.
+- **Big exports:** if reading Snapchat's JSON files fails, the app retries in *simple mode* so photos/videos still open (chats/friends are skipped, with a note).
+
 ## 3. Honest limits
 - Instagram import is tested on synthetic data in the real export layout; the Snapchat and WhatsApp parsers follow public documentation/known formats and were tested only on synthetic data. WhatsApp dates are written without a time zone and can be day/month or month/day; the app detects the order when it can and otherwise assumes day/month (month/day on US-English devices). Under each platform's Import screen, **Detected files** lists file names and JSON key names (no content) so format surprises are easy to diagnose.
 - Snapchat Memories show only if their files are in the ZIPs you select; Snapchat itself leaves some chat media out; snap history has dates and counts only (snaps are not stored).

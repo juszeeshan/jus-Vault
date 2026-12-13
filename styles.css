@@ -225,3 +225,14 @@ a.chip { display: inline-flex; align-items: center; text-decoration: none; }
 .platform-pill { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-sep { height: 1px; background: var(--line); margin: 8px 0; }
 .panel-sub { margin-top: 10px; }
+
+/* ---- story player ---- */
+.player { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; touch-action: manipulation; }
+.pl-top { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding: calc(env(safe-area-inset-top) + 8px) 10px 24px; background: linear-gradient(#000a, transparent); color: #fff; }
+.pl-bar { height: 3px; background: #ffffff40; border-radius: 2px; overflow: hidden; }
+.pl-bar-fill { height: 100%; width: 0; background: #fff; }
+.pl-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85rem; }
+.pl-stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.pl-media { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.pl-bottom { position: absolute; bottom: 0; left: 0; right: 0; padding: 24px 16px calc(env(safe-area-inset-bottom) + 14px); background: linear-gradient(transparent, #000a); color: #fff; }
+.pl-cap { margin: 0; }

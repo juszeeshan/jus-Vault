@@ -6,6 +6,7 @@ import { openViewer, viewerItemsFromPosts } from './viewer.js';
 import { eachThread, getThread } from './db.js';
 import { deflateSupported } from './zip.js';
 import { driveConfigured } from './drive.js';
+import { playButton } from './player.js';
 import { markString, has, keyOf } from './marks.js';
 
 /* ---------------- shared pieces ---------------- */
@@ -116,6 +117,7 @@ export function homeView(ctx, query) {
   const list = memories.filter(pass);
   if (!list.length) { root.append(empty('No memories match this filter', 'Mark memories as Reviewed, Starred or Flagged in the viewer (buttons or R / S / F keys).')); return root; }
   const flat = viewerItemsFromPosts(list);
+  root.append(h('div', { class: 'row wrap' }, playButton(list, `Play ${fmtNum(list.length)} memories`)));
   root.append(pagedGrid(ctx, list, (p, i) => tile(ctx, p, () => openMemories(list, i, flat)), { cls: 'grid' }));
   return root;
 }

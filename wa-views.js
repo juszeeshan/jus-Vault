@@ -6,6 +6,7 @@ import { openViewer, viewerItemsFromPosts } from './viewer.js';
 import { eachThread, getThread } from './db.js';
 import { deflateSupported } from './zip.js';
 import { driveConfigured } from './drive.js';
+import { playButton } from './player.js';
 import { markString, has, keyOf } from './marks.js';
 
 /* ---------------- shared pieces ---------------- */
@@ -111,6 +112,7 @@ export function mediaView(ctx, query) {
   const list = all.filter(pass);
   if (!list.length) { root.append(empty('No media match this filter', 'Mark items as Reviewed, Starred or Flagged in the viewer (buttons or R / S / F keys).')); return root; }
   const flat = viewerItemsFromPosts(list);
+  root.append(h('div', { class: 'row wrap' }, playButton(list, `Play ${fmtNum(list.length)} items`)));
   root.append(pagedGrid(ctx, list, (p, i) => tile(ctx, p, () => openViewer(flat.items, flat.starts[i] || 0, { title: 'Media viewer' })), { cls: 'grid' }));
   return root;
 }
@@ -217,7 +219,7 @@ export async function threadView(ctx, id, query) {
   const root = h('div', { class: 'page thread' },
     h('div', { class: 'thread-head' }, h('a', { class: 'icon-btn', href: '#/wa/messages', 'aria-label': 'Back to messages' }, icon('back')),
       h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, t.title), h('div', { class: 'muted small ellipsis' }, `${t.participants.join(', ')} · ${fmtNum(msgs.length)} messages`)),
-      iAm(t.participants)),
+      iAm(t.participants), (() => { const withMedia = t.messages.filter((m) => m.media.some((x) => x.path && (x.type === 'image' || x.type === 'video'))); return withMedia.length ? playButton(withMedia, 'Play') : null; })()),
     connectionBanner(), topBtn, list, botBtn);
   list.append(renderRange(lo, hi));
   syncBtns();

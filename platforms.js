@@ -40,7 +40,7 @@ export const PLATFORMS = {
   },
   sc: {
     id: 'sc', name: 'Snapchat', kind: 'Snapchat “My Data” export', accent: '#31d0c4',
-    build: scBuild, startRoute: 'home',
+    build: scBuild, startRoute: 'home', supportsLite: true,
     nav: [['home', 'Memories', 'grid'], ['messages', 'Chats', 'message'], ['search', 'Search', 'search'], ['friends', 'Friends', 'user'], ['profile', 'You', 'settings']],
     navActive: (r) => (r === 'import' ? 'profile' : r),
     title: (r) => ({ home: 'Memories · ', messages: 'Chats · ', search: 'Search · ', friends: 'Friends · ', profile: 'You · ', import: 'Import · ' }[r] ?? ''),

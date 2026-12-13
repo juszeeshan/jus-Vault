@@ -64,7 +64,7 @@ function parseLocation(v) {
 const refFor = (e, ts) => ({ path: e.path, name: baseName(e.path), type: kindOfPath(e.path), ts: ts || null, missing: false });
 
 /* ---------------- Main ---------------- */
-export async function buildIndex(source, { onProgress = () => {}, hint = {} } = {}) {
+export async function buildIndex(source, { onProgress = () => {}, hint = {}, lite = false } = {}) {
   const warnings = [];
   onProgress('Scanning files…', 0, 0);
   const raw = await source.list((n) => onProgress('Scanning files…', n, 0));
@@ -76,12 +76,14 @@ export async function buildIndex(source, { onProgress = () => {}, hint = {} } = 
   /* ---- 1. JSON files ---- */
   const wanted = { chat: /^chat_history\.json$/i, memories: /^memories_history\.json$/i, friends: /^friends\.json$/i, snaps: /^snap_history\.json$/i, account: /^account\.json$/i, profile: /^user_profile\.json$/i };
   const found = {};
-  const jsonEntries = entries.filter((e) => /\.json$/i.test(e.path));
+  // lite mode (used automatically when a full read fails): skip every JSON file; photos/videos are still found by file name.
+  const jsonEntries = lite ? [] : entries.filter((e) => /\.json$/i.test(e.path));
   for (const e of jsonEntries) {
     const b = baseName(e.path);
     for (const [k, rx] of Object.entries(wanted)) if (rx.test(b)) (found[k] = found[k] || []).push(e);
   }
   const load = async (e) => {
+    if (e.usize > 300e6) { warnings.push({ file: e.path, problem: `Skipped: ${Math.round(e.usize / 1e6)} MB is too large to read on this device.` }); report.skippedFiles++; return null; }
     try { const d = JSON.parse(await readText(e)); report.parsedFiles++; report.structure.push(`${e.path.split('/').slice(-2).join('/')}: ${topKeys(d).join(', ')}`); return d; }
     catch { warnings.push({ file: e.path, problem: 'Could not be parsed as JSON (file skipped).' }); report.skippedFiles++; return null; }
   };

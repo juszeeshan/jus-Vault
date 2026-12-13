@@ -6,6 +6,7 @@ import { openViewer, viewerItemsFromPosts } from './viewer.js';
 import { eachThread, getThread } from './db.js';
 import { deflateSupported } from './zip.js';
 import { driveConfigured } from './drive.js';
+import { playButton } from './player.js';
 import { markString, has, keyOf, counts } from './marks.js';
 import { clientConfigured, getPrefs } from './google.js';
 
@@ -117,6 +118,7 @@ export function homeView(ctx) {
     return root;
   }
   const flat = viewerItemsFromPosts(posts);
+  root.append(h('div', { class: 'row wrap' }, playButton(posts, `Play all ${fmtNum(posts.length)} posts`), stories.length ? playButton(stories, 'Play stories') : null));
   root.append(pagedGrid(ctx, posts, (p, i) => feedCard(ctx, p, i, flat), { page: 8, cls: 'feed-list' }));
   return root;
 }
@@ -154,6 +156,7 @@ export function reelsView(ctx) {
   const root = h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Reels & videos'), connectionBanner());
   if (!reels.length) { root.append(empty('No reels in this archive', 'This export contains no reels or none were recognised.')); return root; }
   const flat = viewerItemsFromPosts(reels);
+  root.append(h('div', { class: 'row wrap' }, playButton(reels, 'Play all reels')));
   root.append(pagedGrid(ctx, reels, (r, i) => tile(ctx, r, () => openPosts(reels, i, flat), 'tall'), { cls: 'grid reels-grid' }));
   return root;
 }
@@ -189,7 +192,7 @@ export function profileView(ctx, sub, query) {
     if (!all.length) return empty('Nothing here', 'This archive has no items in this section.');
     const list = all.filter(pass);
     const flat = viewerItemsFromPosts(list);
-    return h('div', null, filterBar(), list.length ? pagedGrid(ctx, list, (p, i) => tile(ctx, p, () => openPosts(list, i, flat), tall ? 'tall' : ''), { cls: tall ? 'grid reels-grid' : 'grid' }) : empty('No items match this filter', 'Mark items as Reviewed, Starred or Flagged in the viewer (buttons or R / S / F keys).'));
+    return h('div', null, filterBar(), list.length ? h('div', { class: 'row wrap' }, playButton(list, `Play all ${fmtNum(list.length)}`)) : null, list.length ? pagedGrid(ctx, list, (p, i) => tile(ctx, p, () => openPosts(list, i, flat), tall ? 'tall' : ''), { cls: tall ? 'grid reels-grid' : 'grid' }) : empty('No items match this filter', 'Mark items as Reviewed, Starred or Flagged in the viewer (buttons or R / S / F keys).'));
   };
   switch (sub || '') {
     case '': body.append(grid(app.index.posts)); break;
