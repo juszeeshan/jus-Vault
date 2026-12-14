@@ -5,7 +5,7 @@ import { app, getThumb } from './state.js';
 import { openViewer, viewerItemsFromPosts } from './viewer.js';
 import { eachThread, getThread } from './db.js';
 import { deflateSupported } from './zip.js';
-import { driveConfigured } from './drive.js';
+import { driveConfigured, getFolders } from './drive.js';
 import { playButton } from './player.js';
 import { markString, has, keyOf } from './marks.js';
 
@@ -31,7 +31,7 @@ function loadThumbInto(ctx, host, img, m, size) {
   });
 }
 
-const tileLabel = (it) => `${it.media[0] && it.media[0].type === 'video' ? 'Video' : 'Photo'}${it.media.length > 1 ? ` (${it.media.length} items)` : ''}, ${it.ts ? fmtDate(it.ts) : 'date unavailable'}`;
+const tileLabel = (it) => `${it.media[0] && it.media[0].type === 'video' ? 'Video' : it.media[0] && it.media[0].type === 'audio' ? 'Audio' : 'Photo'}${it.media.length > 1 ? ` (${it.media.length} items)` : ''}, ${it.ts ? fmtDate(it.ts) : 'date unavailable'}`;
 
 const MARK_ICON = { r: 'check', s: 'star', f: 'flag' };
 const MARK_NAME = { r: 'Reviewed', s: 'Starred', f: 'Flagged' };
@@ -43,12 +43,14 @@ export function applyMarks(el, key) {
   el.append(h('span', { class: 'mk', role: 'img', 'aria-label': [...s].map((f) => MARK_NAME[f]).join(', ') }, [...s].map((f) => icon(MARK_ICON[f]))));
 }
 
-function tile(ctx, item, onOpen, cls = '') {
+// Snapchat media is portrait (9:16), so tiles are tall, not square.
+function tile(ctx, item, onOpen, cls = 'tall') {
   const m = item.media[0];
   const btn = h('button', { class: `tile ${cls}`, 'aria-label': tileLabel(item), onclick: onOpen });
   const mkKey = keyOf(item);
   if (mkKey) { btn.dataset.key = mkKey; applyMarks(btn, mkKey); }
   if (!m || m.missing || !m.path) { btn.classList.add('ph'); btn.append(icon('alert', 'ph-ic')); btn.title = 'File missing from export'; return btn; }
+  if (m.type === 'audio') { btn.classList.add('ph', 'aud'); btn.append(icon('mic', 'ph-ic'), h('span', { class: 'aud-name' }, m.name || 'Audio'), h('span', { class: 'badge' }, icon('play'))); return btn; }
   const img = h('img', { alt: '', decoding: 'async' });
   btn.append(img);
   if (m.type === 'video') btn.append(h('span', { class: 'badge' }, icon('play')));
@@ -247,7 +249,7 @@ export async function threadView(ctx, id, query) {
       return h('button', { class: 'media-file', onclick: () => r.type === 'audio' && openViewer(media, Math.max(0, viewerIndexOf(mi, r))) }, icon(r.type === 'audio' ? 'mic' : 'file'), h('span', null, r.type === 'audio' ? 'Voice message' : r.name));
     }
     const img = h('img', { alt: '', decoding: 'async' });
-    const b = h('button', { class: 'msg-media', 'aria-label': r.type === 'video' ? 'Open video' : 'Open photo', onclick: () => openViewer(media, Math.max(0, viewerIndexOf(mi, r))) }, img, r.type === 'video' ? h('span', { class: 'badge' }, icon('play')) : null);
+    const b = h('button', { class: 'msg-media tall', 'aria-label': r.type === 'video' ? 'Open video' : 'Open photo', onclick: () => openViewer(media, Math.max(0, viewerIndexOf(mi, r))) }, img, r.type === 'video' ? h('span', { class: 'badge' }, icon('play')) : null);
     loadThumbInto(ctx, b, img, r, 320);
     return b;
   }
@@ -374,6 +376,8 @@ export function importView(ctx, actions) {
       caps.deflate ? null : h('p', { class: 'warn-text small' }, 'This browser cannot decompress ZIP files. Update Chrome.')),
     method('folder', 'Archive folder', caps.dir ? 'Pick the extracted export folder. Chrome/Edge on desktop can remember it so you only need to re-grant permission later.' : 'Your browser has no folder picker (Android Chrome does not). Use the ZIP option, or try the fallback — it only works if your browser really supports selecting folders.', 'Choose archive folder', actions.folder, false),
     method('file', 'Individual files (partial)', 'Select extracted JSON files and media files together. Folder structure is unavailable, so this is a partial import matched by file name.', 'Choose files', actions.files, false),
+    method('cloud', 'Linked Drive folder', getFolders()[app.p] ? 'A Drive folder is linked. Loads every ZIP in it with no file picker (new ZIPs are included each time).' : 'Link a Drive folder once. Then every ZIP inside loads with one tap, no file picker. Asks Google for read-only Drive access.', getFolders()[app.p] ? 'Load ZIPs from folder' : 'Link Drive folder', actions.driveFolder, false,
+      getFolders()[app.p] ? h('button', { class: 'btn small', onclick: actions.unlinkDriveFolder }, 'Unlink folder') : null),
     method('cloud', 'Google Drive (optional)', driveConfigured() ? 'Select your ZIP file(s) with the official Google Picker. Read-only, only after you approve it.' : 'Needs a free Google Cloud project that you set up once (see README). Everything else works without it.', 'Import from Drive', actions.drive, false,
       driveConfigured() ? null : h('details', { class: 'small' }, h('summary', null, 'How to enable Drive'), h('ol', null,
         h('li', null, 'Create a Google Cloud project; enable “Google Picker API” and “Google Drive API”.'),

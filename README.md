@@ -47,3 +47,6 @@ Stored in this browser only: parsed metadata, chat text, thumbnails, your marks.
 
 ## Files tab (Snapchat file explorer)
 Snapchat → **Files** lists every file in the opened ZIP(s) as folders, with photo/video thumbnails (tap to view, or "Play N here"), a text reader for JSON/HTML/TXT (shown as plain text, never executed), sorting, type filters and file-name search. If the export isn't recognised, the import no longer fails: it opens straight into Files.
+
+## Linked Drive folder (no file picker)
+On each platform's Import page: **Link Drive folder** → paste the folder's share link. Every `.zip` directly inside is opened as one archive (WhatsApp also accepts `.txt`). New ZIPs in the folder are picked up each time. It asks Google for read-only Drive access (`drive.readonly`); add that scope on the OAuth consent screen (Data access) and expect Google's "unverified app" notice once per person (Advanced → Continue) unless you submit the app for verification.

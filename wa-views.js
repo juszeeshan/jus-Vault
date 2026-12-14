@@ -5,7 +5,7 @@ import { app, getThumb } from './state.js';
 import { openViewer, viewerItemsFromPosts } from './viewer.js';
 import { eachThread, getThread } from './db.js';
 import { deflateSupported } from './zip.js';
-import { driveConfigured } from './drive.js';
+import { driveConfigured, getFolders } from './drive.js';
 import { playButton } from './player.js';
 import { markString, has, keyOf } from './marks.js';
 
@@ -317,6 +317,8 @@ export function importView(ctx, actions) {
       caps.deflate ? null : h('p', { class: 'warn-text small' }, 'This browser cannot decompress ZIP files. Update Chrome.')),
     method('folder', 'Archive folder', caps.dir ? 'Pick the extracted export folder. Chrome/Edge on desktop can remember it so you only need to re-grant permission later.' : 'Your browser has no folder picker (Android Chrome does not). Use the ZIP option, or try the fallback — it only works if your browser really supports selecting folders.', 'Choose archive folder', actions.folder, false),
     method('file', 'Individual files (partial)', 'Select exported chat .txt files (and their media) together. Folder structure is unavailable, so this is a partial import matched by file name.', 'Choose files', actions.files, false),
+    method('cloud', 'Linked Drive folder', getFolders()[app.p] ? 'A Drive folder is linked. Loads every ZIP in it with no file picker (new ZIPs are included each time).' : 'Link a Drive folder once. Then every ZIP inside loads with one tap, no file picker. Asks Google for read-only Drive access.', getFolders()[app.p] ? 'Load ZIPs from folder' : 'Link Drive folder', actions.driveFolder, false,
+      getFolders()[app.p] ? h('button', { class: 'btn small', onclick: actions.unlinkDriveFolder }, 'Unlink folder') : null),
     method('cloud', 'Google Drive (optional)', driveConfigured() ? 'Select your ZIP file(s) with the official Google Picker. Read-only, only after you approve it.' : 'Needs a free Google Cloud project that you set up once (see README). Everything else works without it.', 'Import from Drive', actions.drive, false,
       driveConfigured() ? null : h('details', { class: 'small' }, h('summary', null, 'How to enable Drive'), h('ol', null,
         h('li', null, 'Create a Google Cloud project; enable “Google Picker API” and “Google Drive API”.'),

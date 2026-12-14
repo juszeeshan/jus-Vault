@@ -186,7 +186,9 @@ class Viewer {
       }
       el.src = url;
       this.el = el;
-      clear(this.stage); this.stage.append(el);
+      clear(this.stage);
+      if (it.type === 'audio') this.stage.append(h('div', { class: 'v-audio-card' }, icon('mic', 'big'), h('div', { class: 'v-audio-name' }, it.name || 'Audio'), el));
+      else this.stage.append(el);
       const fname = it.name || 'instavault-file';
       this.dl.href = url; this.dl.setAttribute('download', fname); this.open.href = url;
       this.dl.hidden = this.open.hidden = false;

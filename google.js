@@ -42,6 +42,24 @@ export async function getToken(forceRefresh = false, prompt) {
   });
 }
 
+// Separate, optional token with read-only Drive access. Needed ONLY for "linked Drive folder" (listing the ZIPs inside a folder).
+const FOLDER_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+let ftoken = null, ftokenExp = 0, ftokenClient = null;
+export async function getFolderToken(forceRefresh = false) {
+  if (ftoken && Date.now() < ftokenExp - 30000 && !forceRefresh) return ftoken;
+  await ensureGis();
+  if (!ftokenClient) ftokenClient = google.accounts.oauth2.initTokenClient({ client_id: cfg().GOOGLE_CLIENT_ID, scope: FOLDER_SCOPE, callback: () => {} });
+  return new Promise((resolve, reject) => {
+    ftokenClient.callback = (resp) => {
+      if (resp.error) return reject(new UserError('auth', 'Google did not grant read access to the Drive folder.'));
+      ftoken = resp.access_token; ftokenExp = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+      resolve(ftoken);
+    };
+    ftokenClient.error_callback = () => reject(new UserError('auth', 'Google sign-in was cancelled or blocked by the pop-up blocker.'));
+    ftokenClient.requestAccessToken({ prompt: ftoken ? '' : 'consent' });
+  });
+}
+
 export async function fetchUser(tok) {
   const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${tok}` } });
   if (!r.ok) throw new UserError('auth', 'Could not read your Google account details.');

@@ -12,7 +12,8 @@ import { loadMarks, resetMarks } from './marks.js';
 
 // Optional admin usage tracking (js/track.js). Loaded lazily so a missing/offline file never breaks the app.
 let track = null, currentScreen = '';
-import { driveConfigured, pickDriveFiles, sourceFromDriveFiles, getToken } from './drive.js';
+import { driveConfigured, pickDriveFiles, sourceFromDriveFiles, getToken, getFolders, setFolder, folderIdFrom, listFolderFiles } from './drive.js';
+import { getFolderToken } from './google.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view');
@@ -259,6 +260,27 @@ const actions = {
       async () => (await sourceFromDriveFiles(picked)).parts, null);
   },
 
+  // Link a Drive folder to this platform, then load every ZIP in it (no file picker).
+  async driveFolder() {
+    if (!clientConfigured()) return actions.drive();
+    let f = getFolders()[app.p];
+    if (!f) {
+      const input = h('input', { type: 'text', class: 'search-input', placeholder: 'https://drive.google.com/drive/folders/…', 'aria-label': 'Drive folder link', autocomplete: 'off', spellcheck: 'false' });
+      const r = await dialog({ title: 'Link a Google Drive folder', body: ['In Google Drive, open the folder that holds your ZIPs, tap ⋮ → Share → Copy link, and paste it here. Only this platform uses it, and it is remembered on this device.', input], actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Link folder', value: 'ok', primary: true }] });
+      if (r !== 'ok') return;
+      const id = folderIdFrom(input.value);
+      if (!id) { toast('That does not look like a Google Drive folder link.'); return; }
+      f = { id };
+    }
+    let files;
+    try { files = await listFolderFiles(f.id, app.p); } catch (e) { return showError(e, 'Google Drive folder'); }
+    if (!files.length) { await dialog({ title: 'No ZIP files found', body: ['That folder has no .zip files directly inside it (subfolders are not searched).'], actions: [{ label: 'OK', value: 'ok', primary: true }] }); return; }
+    setFolder(app.p, { id: f.id });
+    await runImport({ type: 'drive-folder', mode: 'drive', label: `Drive folder · ${files.length} file${files.length === 1 ? '' : 's'}`, folderId: f.id, driveFiles: files },
+      async () => (await sourceFromDriveFiles(files, true)).parts, null);
+  },
+  unlinkDriveFolder() { setFolder(app.p, null); toast('Drive folder unlinked.'); route(); },
+
   async reconnect() { await reconnect(); },
 
   async clear() {
@@ -365,6 +387,13 @@ async function reconnect() {
       if (!driveConfigured()) throw new UserError('no-config', 'Google Drive is not configured in config.js, so these files cannot be reconnected. Select the ZIP from local storage instead.');
       await getToken();
       return await attach(await sourceFromDriveFiles(info.driveFiles));
+    }
+    if (info.type === 'drive-folder') {
+      if (!clientConfigured()) throw new UserError('no-config', 'Google sign-in is not configured in config.js.');
+      await getFolderToken();
+      const files = await listFolderFiles(info.folderId, app.p);   // re-list: new ZIPs in the folder are included
+      if (!files.length) throw new UserError('drive-folder', 'No ZIP files were found in the linked Drive folder any more.');
+      return await attach(await sourceFromDriveFiles(files, true));
     }
     // Everything else needs the user to pick the same files again.
     const mode = info.mode;

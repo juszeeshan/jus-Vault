@@ -132,6 +132,7 @@ const MIME = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif',
   heic: 'image/heic', heif: 'image/heif',
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp', mkv: 'video/x-matroska',
+  mpg: 'video/mpeg', mpeg: 'video/mpeg', avi: 'video/x-msvideo', jfif: 'image/jpeg', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml', flac: 'audio/flac', amr: 'audio/amr', wma: 'audio/x-ms-wma', mka: 'audio/x-matroska',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg',
   json: 'application/json', html: 'text/html', htm: 'text/html', txt: 'text/plain', zip: 'application/zip',
 };

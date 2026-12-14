@@ -82,7 +82,7 @@ export async function filesView(ctx, query) {
     results.append(h('p', { class: 'muted small' }, `${hits.length}${hits.length >= 200 ? '+' : ''} matching files`), h('ul', { class: 'list' }, hits.map((f) => fileRow(f, true))));
   }, 200));
 
-  const chips = [['', 'All'], ['image', 'Photos'], ['video', 'Videos'], ['text', 'Text/JSON/HTML'], ['other', 'Other']];
+  const chips = [['', 'All'], ['image', 'Photos'], ['video', 'Videos'], ['audio', 'Audio'], ['text', 'Text/JSON/HTML'], ['other', 'Other']];
   body.append(h('div', { class: 'row wrap between' },
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by type' }, chips.map(([k, l]) => h('a', { class: 'chip', href: link(p, k), 'aria-pressed': String(filter === k) }, l))),
     h('div', { class: 'row' }, h('label', { class: 'muted small', for: 'sortsel' }, 'Sort '), h('select', { id: 'sortsel', class: 'search-input', style: { width: 'auto' }, onchange: (e) => { location.hash = link(p, filter, e.target.value); } },
@@ -93,14 +93,15 @@ export async function filesView(ctx, query) {
   if (subs.length && !filter) body.append(h('ul', { class: 'list' }, subs.map((s) => h('li', null, h('a', { class: 'list-row link-row', href: link(s) }, icon('folder'), h('div', { class: 'grow' }, h('strong', null, s.split('/').pop()), h('div', { class: 'muted small' }, `${fmtNum(t.dirs.get(s).total)} files`)))))));
 
   // files in this folder
-  const kindOf = (f) => (f.type === 'image' || f.type === 'video' ? f.type : TEXT_RX.test(f.name) ? 'text' : 'other');
+  const kindOf = (f) => (f.type === 'image' || f.type === 'video' || f.type === 'audio' ? f.type : TEXT_RX.test(f.name) ? 'text' : 'other');
   const files = dir.files.filter((f) => !filter || kindOf(f) === filter).sort(SORTS[sort] || SORTS.name);
-  const media = files.filter((f) => f.type === 'image' || f.type === 'video');
-  const others = files.filter((f) => !(f.type === 'image' || f.type === 'video'));
+  const isMedia = (f) => f.type === 'image' || f.type === 'video' || f.type === 'audio';
+  const media = files.filter(isMedia);
+  const others = files.filter((f) => !isMedia(f));
   body.append(h('p', { class: 'muted small' }, `${fmtNum(files.length)} file${files.length === 1 ? '' : 's'} here${dir.total > files.length ? ` · ${fmtNum(dir.total)} including subfolders` : ''}`));
   if (media.length) {
     const posts = media.map(pseudo), flat = viewerItemsFromPosts(posts);
-    body.append(h('div', { class: 'row wrap' }, playButton(posts, `Play ${fmtNum(media.length)} here`)));
+    if (media.some((f) => f.type !== 'audio')) body.append(h('div', { class: 'row wrap' }, playButton(posts.filter((x) => x.media[0].type !== 'audio'), `Play ${fmtNum(media.filter((f) => f.type !== 'audio').length)} here`)));
     body.append(pagedGrid(ctx, posts, (it, i) => tile(ctx, it, () => openViewer(flat.items, flat.starts[i] || 0, { title: 'Files' })), { cls: 'grid' }));
   }
   if (others.length) body.append(pagedGrid(ctx, others, (f) => fileRow(f, false), { page: 100, cls: 'list' }));
@@ -111,7 +112,7 @@ export async function filesView(ctx, query) {
 function fileRow(f, showPath) {
   const sub = [showPath ? f.dir || '(root)' : '', fmtBytes(f.size), f.ts ? fmtDate(f.ts) : ''].filter(Boolean).join(' · ');
   const row = (children, attrs) => h('li', null, h('a', { class: 'list-row link-row', ...attrs }, ...children));
-  const kids = [icon(f.type === 'image' || f.type === 'video' ? 'layers' : 'file'), h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, f.name), h('div', { class: 'muted small ellipsis' }, sub))];
+  const kids = [icon(f.type === 'image' || f.type === 'video' ? 'layers' : f.type === 'audio' ? 'mic' : 'file'), h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, f.name), h('div', { class: 'muted small ellipsis' }, sub))];
   if (f.type === 'image' || f.type === 'video') return row(kids, { href: hrefFile(f.path) });
   return row(kids, { href: hrefFile(f.path) });
 }
